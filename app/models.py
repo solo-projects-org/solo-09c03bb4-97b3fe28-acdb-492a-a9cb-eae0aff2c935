@@ -162,3 +162,72 @@ class VerifyResponse(BaseModel):
     lake_rows: int
     lake_sum_cents: int
     first_mismatch: dict | None = None
+
+
+# ---------------------------------------------------------------------------
+# Bank receipt reconciliation
+# ---------------------------------------------------------------------------
+
+
+class SettlementRef(BaseModel):
+    """One closed store-day (daily settlement) cleared by a receipt."""
+
+    biz_date: StrictStr
+    store_code: StrictStr
+
+
+class ReceiptIn(BaseModel):
+    receipt_no: StrictStr
+    amount_cents: StrictInt = Field(description="到账金额，整数分，必须为正")
+    settlements: list[SettlementRef] = Field(description="本回单结清的各份日结")
+
+
+class ReceiptBatchRequest(BaseModel):
+    bank_batch_no: StrictStr
+    revision: StrictInt = Field(gt=0, description="修订号，从 1 开始；更正须用更高修订号")
+    receipts: list[ReceiptIn]
+
+
+class SettlementOut(BaseModel):
+    biz_date: str
+    store_code: str
+    net_cents: int | None = None
+
+
+class ReceiptOut(BaseModel):
+    id: int
+    receipt_no: str
+    amount_cents: int
+    net_sum_cents: int | None = None
+    settlements: list[SettlementOut] = Field(default_factory=list)
+
+
+class ReceiptBatchOut(BaseModel):
+    id: int
+    bank_batch_no: str
+    revision: int
+    status: str
+    reject_reason: str | None = None
+    created_at: str
+    effective_at: str | None = None
+    superseded_at: str | None = None
+    receipts: list[ReceiptOut] = Field(default_factory=list)
+
+
+class ReceiptBatchListResponse(BaseModel):
+    items: list[ReceiptBatchOut]
+
+
+class StoreDayReconciliationOut(BaseModel):
+    biz_date: str
+    store_code: str
+    store_day_status: str
+    # Net amount computed from the currently serving detail rows.
+    net_cents: int
+    written_off: bool
+    # The effective receipt that currently holds this store-day, if any.
+    bank_batch_no: str | None = None
+    revision: int | None = None
+    receipt_no: str | None = None
+    receipt_amount_cents: int | None = None
+    linked_at: str | None = None

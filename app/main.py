@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 
-from . import service
+from . import recon, service
 from .db import connect, init_db
 from .models import (
     BatchListResponse,
@@ -21,6 +21,10 @@ from .models import (
     CursorPosition,
     PageResponse,
     PublishRequest,
+    ReceiptBatchListResponse,
+    ReceiptBatchOut,
+    ReceiptBatchRequest,
+    StoreDayReconciliationOut,
     VerifyResponse,
     cursor_fingerprint,
     decode_cursor,
@@ -189,5 +193,66 @@ def batches(
     conn = get_conn()
     try:
         return BatchListResponse(items=service.list_batches(conn, biz_date, store_code))
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Bank receipt reconciliation
+# ---------------------------------------------------------------------------
+
+
+@app.post(
+    "/api/v1/reconciliation/receipt-batches",
+    response_model=ReceiptBatchOut,
+    status_code=201,
+    summary="按银行批号和修订号接收整批回单并核销（全部对上才整批生效）",
+)
+def submit_receipt_batch(req: ReceiptBatchRequest) -> ReceiptBatchOut:
+    conn = get_conn()
+    try:
+        return recon.submit_receipt_batch(conn, req)
+    finally:
+        conn.close()
+
+
+@app.get(
+    "/api/v1/reconciliation/receipt-batches",
+    response_model=ReceiptBatchListResponse,
+    summary="查看各银行批号的最新修订（含被退回与已换报记录）",
+)
+def list_receipt_batches() -> ReceiptBatchListResponse:
+    conn = get_conn()
+    try:
+        return ReceiptBatchListResponse(items=recon.list_receipt_batches(conn))
+    finally:
+        conn.close()
+
+
+@app.get(
+    "/api/v1/reconciliation/receipt-batches/{bank_batch_no}",
+    response_model=ReceiptBatchOut,
+    summary="按银行批号查回单批次（默认最新修订，可用 revision 指定）",
+)
+def get_receipt_batch(
+    bank_batch_no: str,
+    revision: Annotated[int | None, Query(description="修订号；省略时返回最新修订")] = None,
+) -> ReceiptBatchOut:
+    conn = get_conn()
+    try:
+        return recon.get_receipt_batch(conn, bank_batch_no, revision)
+    finally:
+        conn.close()
+
+
+@app.get(
+    "/api/v1/reconciliation/store-days/{biz_date}/{store_code}",
+    response_model=StoreDayReconciliationOut,
+    summary="按门店和营业日查日结应收净额及当前核销回单",
+)
+def get_store_day_reconciliation(biz_date: str, store_code: str) -> StoreDayReconciliationOut:
+    conn = get_conn()
+    try:
+        return recon.get_store_day_reconciliation(conn, biz_date, store_code)
     finally:
         conn.close()
